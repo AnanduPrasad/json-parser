@@ -1,60 +1,483 @@
-# JSON Parser
+let parsedData = null;
+let lineCounter = 0;
+let showLineNums = true;
+let debounceTimer;
 
-A fast, zero-dependency JSON viewer that runs directly in the browser.
+// ── Line number toggle ────────────────────────────────────────────────────────
 
-This app lets you paste or type JSON, validate it instantly, and explore it as a collapsible tree with rich visual feedback.
+function toggleLineNums() {
+  showLineNums = !showLineNums;
+  document.body.classList.toggle('hide-lnums', !showLineNums);
+  document.getElementById('lnumToggleBtn').classList.toggle('active', showLineNums);
+}
 
-## 🌐 Live Demo
+// ── Left panel: textarea line numbers ────────────────────────────────────────
 
-Try it here: https://ananduprasad.github.io/json-parser/
+function updateLeftLineNums() {
+  const ta = document.getElementById('input');
+  const gutter = document.getElementById('lineNumsLeft');
+  const count = (ta.value.match(/\n/g) || []).length + 1;
+  const prev = gutter.children.length;
+  if (count === prev) return;
+  if (count > prev) {
+    for (let i = prev + 1; i <= count; i++) {
+      const s = document.createElement('span');
+      s.textContent = i;
+      gutter.appendChild(s);
+    }
+  } else {
+    while (gutter.children.length > count) gutter.removeChild(gutter.lastChild);
+  }
+}
 
-## ✨ Highlights
+function syncLeftScroll() {
+  document.getElementById('lineNumsLeft').scrollTop = document.getElementById('input').scrollTop;
+}
 
-- Syntax-highlighted tree view for keys, strings, numbers, booleans, and null values
-- Automatic live validation with a parse error message when input is invalid
-- Collapsible object and array nodes for easy navigation
-- Expand and collapse controls for the full tree
-- Search and highlight support for matching keys or values
-- Full path previews for nodes using dot notation
-- One-click copy actions for entire JSON or individual values
-- Live stats such as total keys, depth, object count, array count, and input size
-- Line numbers for both the editor and parsed tree
-- Resizable split-pane layout for editing and inspection side by side
-- Sample data button for instant testing
+// ── Auto-parse debounce ───────────────────────────────────────────────────────
 
-## 🚀 Usage
+function onInput() {
+  const ta = document.getElementById('input');
+  document.getElementById('charCount').textContent = ta.value.length.toLocaleString() + ' chars';
+  updateLeftLineNums();
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(parseJSON, 600);
+}
 
-Open `index.html` in any modern browser. No server setup or build step is required.
+// ── Parse ─────────────────────────────────────────────────────────────────────
 
-You can also use the live demo link above to try the app immediately.
+function parseJSON() {
+  const raw = document.getElementById('input').value.trim();
+  const dot = document.getElementById('statusDot');
+  const err = document.getElementById('errorBar');
 
-## 📁 Project Structure
+  if (!raw) {
+    dot.className = 'status-dot';
+    err.className = 'error-bar';
+    showEmpty();
+    return;
+  }
 
-```text
-json-parser/
-├── index.html   # App layout and UI markup
-├── styles.css   # Visual styling and layout rules
-├── app.js       # Parsing, rendering, and interaction logic
-└── README.md    # Project documentation
-```
+  try {
+    parsedData = JSON.parse(raw);
+    dot.className = 'status-dot ok';
+    err.className = 'error-bar';
+    computeStats(parsedData);
+    renderTree(parsedData);
+  } catch (e) {
+    dot.className = 'status-dot err';
+    err.textContent = '✕ ' + e.message;
+    err.className = 'error-bar show';
+    showEmpty();
+    parsedData = null;
+  }
+}
 
-## ⌨️ Quick Reference
+function showEmpty() {
+  document.getElementById('statsBar').style.display = 'none';
+  document.getElementById('treeScroll').innerHTML =
+    '<div class="empty-state">' +
+      '<div class="empty-icon">{ }</div>' +
+      '<p>Paste JSON on the left and click Parse</p>' +
+      '<small>Supports objects, arrays, nested structures</small>' +
+    '</div>';
+}
 
-| Action | How to do it |
-|---|---|
-| Parse JSON | Click the **▶ Parse** button or wait about 600 ms after typing |
-| Load sample data | Click **⚡ Sample** |
-| Clear input | Click **✕ Clear** |
-| Toggle line numbers | Click **# Lines** |
-| Collapse a node | Click the **▸** arrow on an object or array |
-| Expand a node | Click the **▾** arrow |
-| Expand all nodes | Click **⊞ Expand All** |
-| Collapse to the first level | Click **⊟ Collapse All** to keep top-level keys or array items visible |
-| Copy the full JSON | Click **⎘ Copy JSON** |
-| Copy a single value | Hover a node and click the copy action |
-| Search the tree | Type in the search box in the tree panel |
-| Resize the panels | Drag the vertical divider |
+// ── Stats ─────────────────────────────────────────────────────────────────────
 
-## 💡 Notes
+function computeStats(data) {
+  let keys = 0, depth = 0, arrays = 0, objects = 0;
 
-The app is intentionally lightweight and dependency-free, making it easy to run locally or share as a simple static page.
+  function walk(v, d) {
+    if (d > depth) depth = d;
+    if (Array.isArray(v)) {
+      arrays++;
+      v.forEach(i => walk(i, d + 1));
+    } else if (v !== null && typeof v === 'object') {
+      objects++;
+      Object.entries(v).forEach(([, val]) => { keys++; walk(val, d + 1); });
+    }
+  }
+
+  walk(data, 0);
+
+  const bar = document.getElementById('statsBar');
+  bar.style.display = 'flex';
+  document.getElementById('statKeys').textContent    = keys.toLocaleString();
+  document.getElementById('statDepth').textContent   = depth;
+  document.getElementById('statArrays').textContent  = arrays.toLocaleString();
+  document.getElementById('statObjects').textContent = objects.toLocaleString();
+  const bytes = new Blob([document.getElementById('input').value]).size;
+  document.getElementById('statSize').textContent =
+    bytes < 1024 ? bytes + 'B' : (bytes / 1024).toFixed(1) + 'KB';
+}
+
+// ── Tree render ───────────────────────────────────────────────────────────────
+
+function renderTree(data) {
+  lineCounter = 0;
+  const scroll = document.getElementById('treeScroll');
+  scroll.innerHTML = '';
+  scroll.appendChild(buildNode(data, null, '$', 0));
+}
+
+function typeOf(v) {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  return typeof v;
+}
+
+function makeLine(path) {
+  lineCounter++;
+  const line = document.createElement('div');
+  line.className = 'node-line';
+  line.dataset.path = path || '';
+
+  const lnum = document.createElement('span');
+  lnum.className = 'lnum';
+  lnum.textContent = lineCounter;
+  line.appendChild(lnum);
+
+  if (path) {
+    line.addEventListener('mouseenter', () => {
+      document.getElementById('pathBar').innerHTML = '<span>' + escHtml(path) + '</span>';
+    });
+  }
+  return line;
+}
+
+function buildNode(value, key, path, depth) {
+  const type = typeOf(value);
+  const container = document.createElement('div');
+  container.className = 'node';
+
+  const isComplex = type === 'object' || type === 'array';
+  const line = makeLine(path);
+
+  const indent = document.createElement('span');
+  indent.className = 'indent';
+  indent.style.width = (depth * 18) + 'px';
+  line.appendChild(indent);
+
+  if (isComplex) {
+    const toggle = document.createElement('span');
+    toggle.className = 'toggle-btn';
+    toggle.textContent = '▾';
+    toggle.title = 'Toggle collapse';
+    toggle.onclick = e => {
+      e.stopPropagation();
+      setNodeCollapsed(container, !container.classList.contains('collapsed'));
+    };
+    line.appendChild(toggle);
+  } else {
+    const spacer = document.createElement('span');
+    spacer.style.cssText = 'width:20px;display:inline-block;';
+    line.appendChild(spacer);
+  }
+
+  if (key !== null) {
+    const keyEl = document.createElement('span');
+    keyEl.className = 'k';
+    keyEl.textContent = JSON.stringify(key);
+    line.appendChild(keyEl);
+    const colon = document.createElement('span');
+    colon.className = 'colon';
+    colon.textContent = ': ';
+    line.appendChild(colon);
+  }
+
+  if (isComplex) {
+    const count = type === 'array' ? value.length : Object.keys(value).length;
+    const open  = type === 'array' ? '[' : '{';
+    const close = type === 'array' ? ']' : '}';
+
+    const openBr = document.createElement('span');
+    openBr.className = 'bracket';
+    openBr.textContent = open;
+    line.appendChild(openBr);
+
+    const tag = document.createElement('span');
+    tag.className = 'type-tag';
+    tag.textContent = count + (type === 'array' ? ' items' : ' keys');
+    line.appendChild(tag);
+
+    const closedPreview = document.createElement('span');
+    closedPreview.className = 'bracket collapsed-preview';
+    closedPreview.textContent = close;
+    line.appendChild(closedPreview);
+
+    const copy = document.createElement('span');
+    copy.className = 'copy-val';
+    copy.textContent = 'copy';
+    copy.onclick = e => { e.stopPropagation(); copyToClip(JSON.stringify(value, null, 2)); };
+    line.appendChild(copy);
+
+    container.appendChild(line);
+
+    const children = document.createElement('div');
+    children.className = 'children';
+
+    if (type === 'array') {
+      value.forEach((item, i) =>
+        children.appendChild(buildNode(item, i, path + '[' + i + ']', depth + 1)));
+    } else {
+      Object.entries(value).forEach(([k, v]) =>
+        children.appendChild(buildNode(v, k, path + '.' + k, depth + 1)));
+    }
+
+    const closeLine = makeLine('');
+    closeLine.classList.add('node-close');
+    const closeIndent = document.createElement('span');
+    closeIndent.className = 'indent';
+    closeIndent.style.width = (depth * 18) + 'px';
+    closeLine.appendChild(closeIndent);
+    const spacer2 = document.createElement('span');
+    spacer2.style.cssText = 'width:20px;display:inline-block;';
+    closeLine.appendChild(spacer2);
+    const closeBr = document.createElement('span');
+    closeBr.className = 'bracket';
+    closeBr.textContent = close;
+    closeLine.appendChild(closeBr);
+
+    container.appendChild(children);
+    container.appendChild(closeLine);
+
+  } else {
+    const valEl = document.createElement('span');
+    if      (type === 'string')  { valEl.className = 's';    valEl.textContent = JSON.stringify(value); }
+    else if (type === 'number')  { valEl.className = 'n';    valEl.textContent = value; }
+    else if (type === 'boolean') { valEl.className = 'b';    valEl.textContent = value; }
+    else                         { valEl.className = 'null'; valEl.textContent = 'null'; }
+    line.appendChild(valEl);
+
+    const copy = document.createElement('span');
+    copy.className = 'copy-val';
+    copy.textContent = 'copy';
+    copy.onclick = e => { e.stopPropagation(); copyToClip(String(value)); };
+    line.appendChild(copy);
+
+    container.appendChild(line);
+  }
+
+  return container;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// ── Tree controls ─────────────────────────────────────────────────────────────
+
+function setNodeCollapsed(node, collapsed) {
+  const toggle = node.querySelector(':scope > .node-line > .toggle-btn');
+  if (!toggle) return;
+  node.classList.toggle('collapsed', collapsed);
+  toggle.textContent = collapsed ? '▸' : '▾';
+}
+
+function expandAll() {
+  document.querySelectorAll('#treeScroll .node.collapsed').forEach(node => {
+    setNodeCollapsed(node, false);
+  });
+}
+
+function collapseAll() {
+  const root = document.querySelector('#treeScroll > .node');
+  if (!root) return;
+
+  setNodeCollapsed(root, false);
+  root.querySelectorAll('.node').forEach(node => {
+    setNodeCollapsed(node, true);
+  });
+}
+
+function copyTree() {
+  if (!parsedData) return toast('Nothing to copy');
+  copyToClip(JSON.stringify(parsedData, null, 2));
+}
+
+function copyToClip(text) {
+  navigator.clipboard.writeText(text).then(() => toast('Copied!'));
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function clearSearchUI() {
+  const status = document.getElementById('searchStatus');
+  const results = document.getElementById('searchResults');
+  if (status) status.textContent = '';
+  if (results) {
+    results.innerHTML = '';
+    results.classList.remove('show');
+  }
+}
+
+function focusSearchMatch(line) {
+  const treeScroll = document.getElementById('treeScroll');
+  const target = line && line.closest('.node');
+  if (!target || !treeScroll) return;
+
+  let current = target;
+  while (current) {
+    setNodeCollapsed(current, false);
+    current = current.parentElement && current.parentElement.closest('.node');
+  }
+
+  document.querySelectorAll('.node-line.search-active').forEach(el => el.classList.remove('search-active'));
+  line.classList.add('search-active');
+
+  const rect = line.getBoundingClientRect();
+  const containerRect = treeScroll.getBoundingClientRect();
+  const top = rect.top - containerRect.top + treeScroll.scrollTop - 40;
+  treeScroll.scrollTo({ top, behavior: 'smooth' });
+}
+
+// ── Clear / Sample ────────────────────────────────────────────────────────────
+
+function clearAll() {
+  document.getElementById('input').value = '';
+  document.getElementById('charCount').textContent = '0 chars';
+  document.getElementById('statusDot').className = 'status-dot';
+  document.getElementById('errorBar').className = 'error-bar';
+  document.getElementById('searchInput').value = '';
+  parsedData = null;
+  clearSearchUI();
+  updateLeftLineNums();
+  showEmpty();
+}
+
+function loadSample() {
+  const sample = {
+    user: {
+      id: 1042,
+      name: 'Alex Chen',
+      email: 'alex@example.com',
+      verified: true,
+      role: 'admin',
+      metadata: {
+        created: '2024-01-15',
+        lastLogin: '2026-07-07T09:23:41Z',
+        preferences: {
+          theme: 'dark',
+          language: 'en',
+          notifications: { email: true, push: false, sms: false }
+        }
+      }
+    },
+    projects: [
+      { id: 'p-001', title: 'Dashboard Redesign', status: 'active',    progress: 78,  tags: ['ui','react','design'] },
+      { id: 'p-002', title: 'API Migration',       status: 'pending',   progress: 12,  tags: ['backend','node'] },
+      { id: 'p-003', title: 'Mobile App',          status: 'completed', progress: 100, tags: ['ios','android'] }
+    ],
+    stats: {
+      totalTasks: 142,
+      completed: 98,
+      pending: 31,
+      overdue: 13,
+      avgCompletionDays: 4.7
+    },
+    config: null
+  };
+  const ta = document.getElementById('input');
+  ta.value = JSON.stringify(sample, null, 2);
+  document.getElementById('charCount').textContent = ta.value.length.toLocaleString() + ' chars';
+  updateLeftLineNums();
+  parseJSON();
+}
+
+// ── Search ────────────────────────────────────────────────────────────────────
+
+function onSearch() {
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  const status = document.getElementById('searchStatus');
+  const results = document.getElementById('searchResults');
+
+  if (!parsedData) {
+    clearSearchUI();
+    return;
+  }
+
+  if (!q) {
+    renderTree(parsedData);
+    clearSearchUI();
+    return;
+  }
+
+  renderTree(parsedData);
+
+  const matches = [];
+  document.querySelectorAll('.node-line').forEach(line => {
+    if (!line.textContent.toLowerCase().includes(q)) return;
+
+    line.classList.add('highlight-path');
+    line.classList.add('search-match');
+    line.style.cursor = 'pointer';
+    line.onclick = e => {
+      e.stopPropagation();
+      focusSearchMatch(line);
+    };
+
+    const path = line.dataset.path || '$';
+    const preview = line.textContent.replace(/\s+/g, ' ').trim().slice(0, 80);
+    matches.push({ line, path, preview });
+  });
+
+  const countText = matches.length === 1 ? '1 match' : `${matches.length} matches`;
+  if (status) status.textContent = countText;
+
+  if (results) {
+    if (!matches.length) {
+      results.innerHTML = '<div class="search-result-empty">No matches</div>';
+      results.classList.add('show');
+      return;
+    }
+
+    results.innerHTML = matches.map((match, index) => `
+      <button class="search-result-item" data-index="${index}">
+        <span class="search-result-path">${match.path}</span>
+        <span class="search-result-preview">${match.preview}</span>
+      </button>
+    `).join('');
+
+    results.querySelectorAll('.search-result-item').forEach(button => {
+      button.addEventListener('click', () => {
+        const idx = Number(button.dataset.index);
+        if (matches[idx]) focusSearchMatch(matches[idx].line);
+      });
+    });
+
+    results.classList.add('show');
+  }
+}
+
+// ── Resize handle ─────────────────────────────────────────────────────────────
+
+(function initResize() {
+  const handle    = document.getElementById('resizeHandle');
+  const leftPanel = document.getElementById('panelLeft');
+  let isResizing  = false;
+
+  handle.addEventListener('mousedown', () => {
+    isResizing = true;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!isResizing) return;
+    const rect = document.getElementById('main').getBoundingClientRect();
+    const w = Math.max(200, Math.min(e.clientX - rect.left, rect.width - 250));
+    leftPanel.style.width = w + 'px';
+  });
+
+  document.addEventListener('mouseup', () => {
+    isResizing = false;
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+})();
