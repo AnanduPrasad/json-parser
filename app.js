@@ -11,6 +11,19 @@ function toggleLineNums() {
   document.getElementById('lnumToggleBtn').classList.toggle('active', showLineNums);
 }
 
+function toggleInputPanel() {
+  setInputPanelCollapsed(!document.getElementById('panelLeft').hidden);
+}
+
+function setInputPanelCollapsed(collapsed) {
+  document.getElementById('panelLeft').hidden = collapsed;
+  document.getElementById('resizeHandle').hidden = collapsed;
+  const btn = document.getElementById('inputToggleBtn');
+  btn.textContent = collapsed ? 'Show Input' : 'Hide Input';
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  if (!collapsed) syncLeftScroll();
+}
+
 // ── Left panel: textarea line numbers ────────────────────────────────────────
 
 function updateLeftLineNums() {
@@ -39,6 +52,7 @@ function syncLeftScroll() {
 function onInput() {
   const ta = document.getElementById('input');
   document.getElementById('charCount').textContent = ta.value.length.toLocaleString() + ' chars';
+  document.getElementById('inputToggleBtn').disabled = true;
   updateLeftLineNums();
   clearTimeout(debounceTimer);
   debounceTimer = setTimeout(parseJSON, 600);
@@ -47,6 +61,7 @@ function onInput() {
 // ── Parse ─────────────────────────────────────────────────────────────────────
 
 function parseJSON() {
+  clearTimeout(debounceTimer);
   const raw = document.getElementById('input').value.trim();
   const dot = document.getElementById('statusDot');
   const err = document.getElementById('errorBar');
@@ -64,16 +79,19 @@ function parseJSON() {
     err.className = 'error-bar';
     computeStats(parsedData);
     renderTree(parsedData);
+    document.getElementById('inputToggleBtn').disabled = false;
   } catch (e) {
     dot.className = 'status-dot err';
     err.textContent = '✕ ' + e.message;
     err.className = 'error-bar show';
     showEmpty();
-    parsedData = null;
   }
 }
 
 function showEmpty() {
+  parsedData = null;
+  setInputPanelCollapsed(false);
+  document.getElementById('inputToggleBtn').disabled = true;
   document.getElementById('statsBar').style.display = 'none';
   document.getElementById('treeScroll').innerHTML =
     '<div class="empty-state">' +
@@ -345,7 +363,6 @@ function clearAll() {
   document.getElementById('statusDot').className = 'status-dot';
   document.getElementById('errorBar').className = 'error-bar';
   document.getElementById('searchInput').value = '';
-  parsedData = null;
   clearSearchUI();
   updateLeftLineNums();
   showEmpty();

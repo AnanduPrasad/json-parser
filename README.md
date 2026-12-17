@@ -43,6 +43,7 @@ json-parser/
 | Action | How to do it |
 |---|---|
 | Parse JSON | Click the **▶ Parse** button or wait about 600 ms after typing |
+| Hide or restore the input pane | After a successful parse, click **Hide Input** to give the tree more room. Click **Show Input** to edit again. |
 | Load sample data | Click **⚡ Sample** |
 | Clear input | Click **✕ Clear** |
 | Toggle line numbers | Click **# Lines** |
