@@ -49,7 +49,7 @@ json-parser/
 | Collapse a node | Click the **▸** arrow on an object or array |
 | Expand a node | Click the **▾** arrow |
 | Expand all nodes | Click **⊞ Expand All** |
-| Collapse all nodes | Click **⊟ Collapse All** |
+| Collapse to the first level | Click **⊟ Collapse All** to keep top-level keys or array items visible |
 | Copy the full JSON | Click **⎘ Copy JSON** |
 | Copy a single value | Hover a node and click the copy action |
 | Search the tree | Type in the search box in the tree panel |

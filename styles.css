@@ -397,7 +397,12 @@ textarea::placeholder { color: #3d4266; }
 .node-line:hover .copy-val { opacity: 1; }
 .copy-val:hover { color: var(--accent); border-color: var(--accent); }
 
-.collapsed > .children { display: none; }
+.collapsed-preview,
+.collapsed > .children,
+.collapsed > .node-close,
+.collapsed > .node-line > .type-tag { display: none; }
+
+.collapsed > .node-line > .collapsed-preview { display: inline; }
 
 .path-breadcrumb {
   padding: 6px 16px;
